@@ -1,0 +1,2 @@
+# Keep Linux line endings: user_data.sh runs on the EC2 instance and fails with Windows ones
+*.sh text eol=lf

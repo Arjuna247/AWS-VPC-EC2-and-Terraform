@@ -184,31 +184,105 @@ The Terraform version adds a custom network ACL on the public subnet. The manual
 | `outputs.tf` | Website URL, resource IDs, Session Manager command |
 | `terraform.tfvars.example` | Sample input values |
 
-### Deploy
+### Step 1: Initialise
 
 You need Terraform 1.10 or newer and AWS CLI v2, signed in as an IAM user or role (not root).
 
 ```bash
 cp terraform.tfvars.example terraform.tfvars   # then set your own owner name
 terraform init
-terraform plan -out=tfplan                     # expect 16 to add
+```
+
+![Terraform init output, showing AWS provider 6.75.0 installed and Terraform initialised](screenshots/terraform/01-init.png)
+
+**Checkpoint:** the AWS provider is installed. Its exact version is recorded in `.terraform.lock.hcl`, so later runs use the same one.
+
+### Step 2: Format and validate
+
+```bash
+terraform fmt
+terraform validate
+```
+
+![Terraform validate reporting that the configuration is valid](screenshots/terraform/02-validate.png)
+
+**Checkpoint:** the syntax and references are correct. Nothing has been created yet.
+
+### Step 3: Plan
+
+```bash
+terraform plan -out=tfplan   # expect 16 to add
+```
+
+![Start of the plan, with Terraform reading the Availability Zones, the Amazon Linux AMI and the IAM policy document](screenshots/terraform/03-plan.png)
+
+**Checkpoint:** Terraform has looked up the Availability Zones and the latest Amazon Linux 2023 image, so neither is hard-coded. The saved plan is exactly what the next step applies.
+
+### Step 4: Apply
+
+```bash
 terraform apply tfplan
 ```
 
-Wait two to three minutes for nginx to install, then open the `website_url` output. Use `http://`, not `https://`. The page shows the instance ID, type, Availability Zone and private IP.
+![Terraform apply output ending with 16 added, 0 changed, 0 destroyed](screenshots/terraform/04-apply.png)
 
-To open a shell, run the command printed by `terraform output -raw ssm_session_command`. It needs the Session Manager plugin. You can also use **Connect > Session Manager** in the EC2 console.
+**Checkpoint:** all 16 resources exist. Terraform chose the order itself: the VPC and IAM role came first, the subnets and gateway followed, and the instance finished last. Resources that don't depend on each other were created at the same time.
 
-### Destroy
+### Step 5: Verify
+
+**The outputs** give the website address, the resource IDs and the Session Manager command.
+
+![Terraform output listing the zone, instance ID, subnet IDs, public IP, session command and website URL](screenshots/terraform/05-outputs.png)
+
+**The instance is healthy.** The terminated `manual-web` instance from Part 1 is still listed above it.
+
+![EC2 instance list showing the Terraform instance running with 3 of 3 checks passed, and manual-web terminated](screenshots/terraform/06-instance-running.png)
+
+**The website loads** at the `website_url` output. Use `http://`, and allow two to three minutes after apply for nginx to install.
+
+![Web page served by the Terraform instance, showing type t3.micro, zone ap-south-1a and private IP 10.0.1.30](screenshots/terraform/07-website.png)
+
+**Session Manager works.** Use **Connect > Session Manager** in the EC2 console, or run the `ssm_session_command` output if you have the Session Manager plugin.
+
+![Session Manager shell showing the first-boot log, with nginx enabled](screenshots/terraform/08-session-manager.png)
+
+**Checkpoint:** the code produced the same working server as the manual build, with no console clicks.
+
+### Step 6: Break it on purpose
+
+This is [Lab 1](docs/labs.md#lab-1-what-makes-a-subnet-public). I removed the `0.0.0.0/0` route from the public route table in `network.tf` and applied the change.
+
+![Terraform asking for approval of a plan with 0 to add, 1 to change, 0 to destroy](screenshots/terraform/09-lab1-plan.png)
+
+With the route gone, a new Session Manager session opened a window but never reached a shell prompt.
+
+![Session Manager window for the Terraform instance, blank with no shell prompt](screenshots/terraform/10-lab1-session-stuck.png)
+
+I then put the route back in the code.
+
+**Checkpoint:** one route decides whether the subnet can reach the internet. Session Manager needs it too, because the agent on the instance has to connect out to AWS.
+
+### Step 7: Destroy
 
 ```bash
-terraform destroy          # expect 16 to destroy
-terraform state list       # should print nothing
+terraform destroy
 ```
+
+![Terraform destroy output ending with 16 destroyed](screenshots/terraform/11-destroy.png)
+
+**Checkpoint:** all 16 resources are gone. Terraform waited for the instance to terminate before it deleted the public subnet, security group and VPC. In Part 1, I had to manage that order by hand.
+
+### Step 8: Confirm nothing is left
+
+These checks ask AWS directly instead of relying on Terraform's own record. They look for instances, unattached disks, Elastic IPs, VPCs and the IAM role.
+
+![PowerShell checks returning no instances, volumes, addresses or VPCs, and reporting that the IAM role is gone](screenshots/terraform/12-nothing-left.png)
+
+**Checkpoint:** the first four checks return nothing and the last one prints `IAM role gone`. Nothing from this project is still running.
 
 ## Documentation
 
-- [Labs](docs/labs.md): eight small experiments that show how each layer behaves
+- [Labs](docs/labs.md): eight small exercises that show how each layer behaves. Lab 1 is shown in Part 2, Step 6
 - [Troubleshooting](docs/troubleshooting.md): common problems and fixes
 
 ## Limits
