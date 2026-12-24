@@ -7,21 +7,43 @@ There is no SSH access and no key pair. Administration goes through AWS Systems 
 ## Architecture
 
 ```mermaid
-flowchart TB
-    user["Internet user"] -->|HTTP :80| igw["Internet gateway"]
+flowchart LR
+    user(["Internet user"])
+    admin(["Admin"])
+    igw["Internet gateway"]
+    ssm["Session Manager"]
+
     subgraph vpc["VPC 10.0.0.0/16"]
-        igw --> rtpub["Public route table<br/>0.0.0.0/0 to internet gateway"]
-        subgraph pub["Public subnet 10.0.1.0/24 (first AZ), filtered by a network ACL"]
-            ec2["EC2 t3.micro<br/>Amazon Linux 2023 + nginx<br/>Security group: port 80 in, all out"]
+        subgraph pub["Public subnet 10.0.1.0/24"]
+            ec2["EC2 web server<br/>nginx on t3.micro"]
         end
-        subgraph priv["Private subnet 10.0.2.0/24 (second AZ)"]
-            empty["Empty: no route to the internet"]
+        subgraph priv["Private subnet 10.0.2.0/24"]
+            empty["No internet route"]
         end
-        rtpub --- pub
-        rtpriv["Private route table<br/>local traffic only"] --- priv
     end
-    admin["Admin"] -->|SSM Session Manager| ec2
+
+    user -->|"HTTP"| igw --> ec2
+    admin -->|"IAM"| ssm --> ec2
+
+    classDef person fill:#eef2ff,stroke:#6366f1,color:#1e1b4b
+    classDef aws fill:#e8f0fe,stroke:#4a78c2,color:#1a2b4a
+    classDef server fill:#fff1e0,stroke:#d9822b,color:#4a2c0a
+    classDef quiet fill:#f3f4f6,stroke:#9ca3af,color:#4b5563,stroke-dasharray:4 3
+    class user,admin person
+    class igw,ssm aws
+    class ec2 server
+    class empty quiet
+    style vpc fill:none,stroke:#8b949e
+    style pub fill:none,stroke:#2da44e
+    style priv fill:none,stroke:#8b949e,stroke-dasharray:4 3
 ```
+
+| | Public subnet | Private subnet |
+|---|---|---|
+| Availability Zone | `ap-south-1a` | `ap-south-1b` |
+| Internet route | `0.0.0.0/0` to the internet gateway | None |
+| Contains | The web server | Nothing, on purpose |
+| Security group | Port 80 in, all traffic out | Not used |
 
 A subnet is public only because its route table sends `0.0.0.0/0` to an internet gateway. That one route is the main difference between the two subnets here.
 
